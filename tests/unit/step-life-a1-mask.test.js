@@ -73,6 +73,13 @@ function belegtAussen(z, mask) {
   return n;
 }
 
+/** Anzahl Zellen, in denen sich zwei Generationen unterscheiden (Farbe, Geist, Alter). */
+function abweichungen(a, b) {
+  let n = 0;
+  for (let i = 0; i < N; i++) if (a.col[i] !== b.col[i] || a.gh[i] !== b.gh[i] || a.age[i] !== b.age[i]) n++;
+  return n;
+}
+
 describe("A1: ausserhalb des Rahmens wird nie eine Zelle geboren", () => {
   for (const [name, [shape, opts]] of Object.entries(FORMEN)) {
     for (const topo of ["edge", "torus"]) {
@@ -141,13 +148,12 @@ describe("A1-Maske: im Rahmen und ohne Rahmen bleibt alles bitgleich zum alten V
                 alt[t].col[i] = 0; alt[t].gh[i] = 0; alt[t].age[i] = 0;
               }
               aussenAlt += aussen;
-              expect(neu[t].col).toEqual(alt[t].col);
-              expect(neu[t].gh).toEqual(alt[t].gh);
-              expect(neu[t].age).toEqual(alt[t].age);
+              // Zaehlen statt toEqual: 900 Zellen x 3 Ebenen je Generation waeren langsam.
+              expect(abweichungen(neu[t], alt[t]), `Seed ${seed}, Generation ${t + 1}`).toBe(0);
               expect(neu[t].births).toBe(alt[t].births - aussen);
               expect(neu[t].deaths).toBe(alt[t].deaths);
             }
-            if (String(neu[24].col) !== String(ohneA1[24].col)) spontanInnen++;
+            if (neu.some((z, t) => abweichungen(z, ohneA1[t]) > 0)) spontanInnen++;
           }
           // Kontrollen gegen einen leeren Vergleich: A1 hat innen gewirkt, und der
           // alte Stand hatte aussen genau dann Geburten, wenn es ein Aussen gibt.
