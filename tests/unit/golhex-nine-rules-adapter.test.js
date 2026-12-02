@@ -11,7 +11,7 @@ import {
   merkeSchritt, uebergangsProbe, RP2_BUDGET,
 } from "../../src/lib/golhex-nine-rules-adapter.js";
 import { STATUS } from "../../src/lib/nine-rules.js";
-import { buildNeighbors } from "../../src/lib/sim-engine.js";
+import { buildNeighbors, RMETA, stepLife } from "../../src/lib/sim-engine.js";
 
 const buf = (pop, active) => ({ pop, active: active ?? pop.map(() => 1) });
 const statusOf = (rep, id) => rep.rules.find((r) => r.id === id)?.status;
@@ -289,13 +289,38 @@ describe("R4 Unterscheidet: der Schritt behandelt Zellen gleichen Vorzustands ve
     expect(ruleOf(rep, "R4").evidence).toMatch(/kein Simulationsschritt/);
   });
 
-  // Codex P2 (PR #228): mit A1 erzeugt stepLife Spontangeburten, die in `births`
-  // (Stand main) fehlen -- Neugeborene wuerden als Ueberlebende gezaehlt. Solange
-  // die Zaehlwerte das nicht abbilden, ist R4 unter A1 UNKNOWN statt eines Urteils.
-  it("A1 aktiv: Zaehlwerte unvollstaendig -> R4 UNKNOWN, nicht FAIL", () => {
-    const rep = bewerteGolHex(bufX([0, 3], [schritt(0, 0), schritt(0, 0, 100, { a1: true })]), 1);
+  // Codex P2 (PR #228): A1-Spontangeburten. Seit #229 zaehlt stepLife sie in `births`,
+  // sie bleiben aber Zufall und sind nicht von Regelgeburten trennbar: R4 ist unter A1
+  // UNKNOWN. Geprueft an der echten Engine auf einem leeren Feld, wo die B/S-Regel
+  // nichts unterscheiden kann.
+  it("A1 aktiv: Spontangeburten im leeren Feld -> R4 UNKNOWN, kein PASS aus Zufall", () => {
+    const R = 20, C = 20, N = R * C;
+    const nb = buildNeighbors(R, C, "box");
+    const lauf = (a1) => {
+      const g = {
+        col: new Uint8Array(N), gh: new Uint8Array(N), age: new Uint16Array(N),
+        nc: new Uint8Array(N), ng: new Uint8Array(N), na: new Uint16Array(N),
+        NL: nb.edge, dmask: nb.mask, meta: RMETA[0], colorMode: "quad",
+        a1, a2: false, a3: false, a4: false, a5: "off", sysT: false, spN: 0, adia: false, tick: 1,
+      };
+      const { births, deaths } = stepLife(g);
+      const pop = g.nc.reduce((s, v) => s + (v !== 0 ? 1 : 0), 0);
+      const probe = uebergangsProbe(merkeSchritt(null, g.nc, births, deaths, N, a1, nb), g.nc, nb);
+      return { births, deaths, pop, probe };
+    };
+    const { births, deaths, pop, probe } = lauf(true);
+    // Positivkontrolle: es gibt Spontangeburten, und die Engine zaehlt sie alle.
+    expect(births).toBeGreaterThan(0);
+    expect({ births, deaths }).toEqual({ births: pop, deaths: 0 });
+    const rep = bewerteGolHex(bufX([0, pop], [schritt(0, 0, N), probe]), 1);
     expect(statusOf(rep, "R4")).toBe(STATUS.UNOBSERVED);
-    expect(ruleOf(rep, "R4").evidence).toMatch(/A1/);
+    expect(ruleOf(rep, "R4").evidence).toMatch(/A1 aktiv.*nicht von Regelgeburten trennbar/);
+    // Gegenprobe: dieselben Zaehlwerte ohne A1-Kennung waeren ein PASS -- die Sperre traegt.
+    const ohne = bewerteGolHex(bufX([0, pop], [schritt(0, 0, N), { ...probe, a1: false }]), 1);
+    expect(statusOf(ohne, "R4")).toBe(STATUS.PASS);
+    // Und ohne A1 ist derselbe leere Schritt gemessen: unterscheidet nicht.
+    const leer = lauf(false);
+    expect(statusOf(bewerteGolHex(bufX([0, 0], [schritt(0, 0, N), leer.probe]), 1), "R4")).toBe(STATUS.FAIL);
   });
 });
 
@@ -543,7 +568,7 @@ describe("Codex R3: Zaehlwerte gehoeren zu genau einem Feld", () => {
     expect(uebergangsProbe(neu, feld, nb)).toMatchObject({ schritt: true, births: 1, deaths: 0 });
   });
 
-  it("A1 gilt so, wie es IM Schritt lief -- spaeteres Abschalten macht die Zaehlung nicht vollstaendig", () => {
+  it("A1 gilt so, wie es IM Schritt lief -- spaeteres Abschalten hebt die R4-Sperre nicht auf", () => {
     const feld = nachSchritt();
     const stand = merkeSchritt(null, feld, 0, 2, 100, true, nb);
     expect(uebergangsProbe(stand, feld, nb).a1).toBe(true);

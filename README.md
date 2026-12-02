@@ -89,7 +89,8 @@ what each rule measures:
   differently (some survive and some die, or some empty cells are born and
   others not)? Derived from births/deaths/domain size per sample — only while the
   field is exactly the one that step produced; after painting, Random, Load, Undo
-  etc. the sample stays *offen* until the next step.
+  etc. the sample stays *offen* until the next step. While A1 is active R4 is
+  *offen* too: random spontaneous births cannot be told apart from rule births.
 - **R5 Richtung / R6 Bewegt** — the (fractional) centroid of the live cells, a
   derived summary quantity. Defined on edge topology; on the rectangular torus
   and on circle + torus (antipodal rim, RP2) only for a localized population
