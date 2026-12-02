@@ -593,6 +593,7 @@ function stepLife(g) {
 
   if (a1) {
     for (let i = 0; i < n; i++) {
+      if (dmask[i] === 0) continue; // ausserhalb Domaene: Wand, auch fuer Spontangeburten
       if (nc[i] !== 0 || ng[i] !== 0 || col[i] !== 0) continue;
       const base = i * 6; let silent = true;
       for (let k = 0; k < 6; k++) { const j = NL[base + k]; if (j < 0) continue; if (col[j] !== 0 || (a4 && gh[j])) { silent = false; break; } }
