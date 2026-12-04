@@ -69,6 +69,7 @@ function stepLifeNaive(g) {
   }
   if (a1) {
     for (let i = 0; i < n; i++) {
+      if (dmask[i] === 0) continue; // A1 nur im Rahmen (tests/unit/step-life-a1-mask.test.js)
       if (nc[i] !== 0 || ng[i] !== 0 || col[i] !== 0) continue;
       const base = i * 6; let silent = true;
       for (let k = 0; k < 6; k++) { const j = NL[base + k]; if (j < 0) continue; if (col[j] !== 0 || (a4 && gh[j])) { silent = false; break; } }
