@@ -4540,7 +4540,10 @@ export default function GolHex() {
           </span>
           {([
             ["−", "Verkleinern", () => zoom(1 / 1.3)],
-            ["Fit", "Einpassen", () => fitView()],
+            // WCAG 2.5.3 (Label in Name, axe label-content-name-mismatch): der
+            // zugaengliche Name muss den sichtbaren Text "Fit" enthalten, sonst
+            // trifft Sprachsteuerung ("klick Fit") den Knopf nicht.
+            ["Fit", "Fit: Einpassen", () => fitView()],
             ["+", "Vergroessern", () => zoom(1.3)],
           ] as Array<[string, string, () => void]>).map(([lab, al, fn], i) => (
             <button key={i} onClick={fn} aria-label={al} title={al} style={{
@@ -4631,9 +4634,12 @@ export default function GolHex() {
       <div style={{ flexShrink: 0, paddingTop: compact ? 6 : 8 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
           {/* v33 PR-C: "1. Figur" — stellt den Urzustand (Feld vor dem ersten Play)
-              wieder her. Aktiv erst, sobald ein Urzustand gesichert wurde. */}
+              wieder her. Aktiv erst, sobald ein Urzustand gesichert wurde.
+              aria-label beginnt mit dem sichtbaren Text "1. Figur" (WCAG 2.5.3,
+              axe label-content-name-mismatch); "zur ersten Figur" bleibt als
+              Teilstring erhalten, darauf selektieren die e2e-Specs. */}
           <button onClick={restoreOrigin} disabled={!hasOrigin}
-            aria-label="Zur ersten Figur" title={hasOrigin ? "Zurueck zum Feld vor dem ersten Play" : "1. Figur — erst nach dem ersten Play verfuegbar"}
+            aria-label="1. Figur: zur ersten Figur" title={hasOrigin ? "Zurueck zum Feld vor dem ersten Play" : "1. Figur — erst nach dem ersten Play verfuegbar"}
             style={{ flex: "1 1 0", minWidth: 0, height: 48, borderRadius: 12, border: `1px solid ${T.border}`, background: hasOrigin ? T.panel : T.bg2, color: hasOrigin ? T.text : T.sub, opacity: hasOrigin ? 1 : 0.4, fontFamily: MONO, fontSize: 11, cursor: hasOrigin ? "pointer" : "not-allowed", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", lineHeight: 1.1 }}>
             <span style={{ fontSize: 16 }}>⏮</span><span style={{ fontSize: 8 }}>1. Figur</span>
           </button>
