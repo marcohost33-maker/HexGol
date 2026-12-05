@@ -24,6 +24,12 @@ und `docs/` (z.B. Re-Konvergenz 2026-06-04, v31→v31.0).
   block the cell. INT patterns evolve differently.
 - **Stats: A1 spontaneous births are now counted in `births`** (found by Codex on
   PR #228). The simulation itself is unchanged.
+- **A1 spontaneous births respect the frame.** The A1 pass did not check the domain mask,
+  so with a circle, ellipse, hexagon, triangle or freeform frame cells appeared in the
+  black margin for one generation; they were drawn and counted in population and
+  `births`. Nothing outside the frame is born any more. Inside the frame, and with the
+  box frame, every generation stays bit-identical (cell neighbours never point outside
+  the frame). The Golden contracts are unaffected (no profile uses A1).
 - **Golden contract provenance:** the recorded `engineBlobSha` is the blob a contract was
   generated from. A new engine blob is now accepted only while the contract regenerates
   byte-for-byte (`assertProvenance()` in the three planar producers); a byte change under a
