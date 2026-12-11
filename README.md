@@ -2,11 +2,15 @@
 
 **Game of Life on a real hexagonal grid — plus a real-valued physics layer and a small quantum simulation.**
 
-[![unit](https://github.com/marcohost33-maker/HexGol/actions/workflows/unit-tests.yml/badge.svg)](https://github.com/marcohost33-maker/HexGol/actions/workflows/unit-tests.yml)
-[![e2e](https://github.com/marcohost33-maker/HexGol/actions/workflows/visual-regression.yml/badge.svg)](https://github.com/marcohost33-maker/HexGol/actions/workflows/visual-regression.yml)
+[![zizmor](https://github.com/marcohost33-maker/HexGol/actions/workflows/zizmor.yml/badge.svg)](https://github.com/marcohost33-maker/HexGol/actions/workflows/zizmor.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
+Tests run as required checks on every pull request: `unit` (Vitest plus production build) and
+`e2e` (Playwright visual and DOM tests). Branch protection on `main` requires both, admins included.
+
 **Live:** <https://golhex.pages.dev> — runs in the browser, installable as a PWA, no account, no tracking.
+Live version: v33.5.0 (as of 2026-12-11); `main` is further ahead. Deploys are triggered by hand, so the
+live site can trail `main` — the deployed commit is listed in [`/version.json`](https://golhex.pages.dev/version.json).
 
 <p align="center">
   <img src="docs/images/golhex-evolved.png" alt="GolHex desktop view: a hexagonal Game of Life field after 25 generations, with colour tabs, population graph and playback controls" width="760">
@@ -184,6 +188,14 @@ docs/
 - Dirty-bbox tracking lets the render path clip to the affected screen
   region when paint coverage is below 60%, with full-frame fallback above
   that or after viewport changes.
+
+## Contributing
+
+Issues and pull requests are welcome. The shared
+[contributing guide](https://github.com/marcohost33-maker/.github/blob/main/CONTRIBUTING.md) and
+[code of conduct](https://github.com/marcohost33-maker/.github/blob/main/CODE_OF_CONDUCT.md) apply;
+security reports go through [SECURITY.md](SECURITY.md). Agent and maintainer conventions are in
+[AGENTS.md](AGENTS.md).
 
 ## License
 
