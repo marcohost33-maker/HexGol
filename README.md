@@ -31,6 +31,19 @@ GolHex is a Carter-Bays **hex-topology cellular automaton** (Hexagonal Game of L
   <img src="docs/images/golhex-mobile.png" alt="GolHex on a phone-sized screen" width="260">
 </p>
 
+### Snapshot images carry their run
+
+The 📷 snapshot PNG embeds the run that produced it: an uncompressed `iTXt` chunk
+(keyword `golhex.snapshot`, schema `golhex.snapshot.v1`, see the W3C PNG 3rd edition)
+holds seed, rule, simulation mode, frame, boundary mode, solver and the generation the
+image shows. **Tab 4 Physik → Globalarchiv → "Laden"** accepts such a PNG as well as the
+JSON export and restores the configuration; "Neu initialisieren" and running to the
+recorded generation then reproduces the image. This holds only for runs **without manual
+edits after seeding** (drawing, stamps), and a PNG without the chunk (older snapshots,
+foreign images, images re-encoded by a messenger that strips metadata) is rejected with a
+message, never loaded silently. The chunk is spliced into the blob synchronously, so the
+iOS Safari share sheet keeps its user activation.
+
 ## Status
 
 Research prototype and hobby-research app. It runs, it is unit- and e2e-tested, and it is used interactively. It is **not** a validated scientific instrument: nothing here has been peer-reviewed or externally reproduced, and performance numbers are indicative.
@@ -140,7 +153,8 @@ src/
   worker/          - OffscreenCanvas render worker
   lib/             - 21 modules; the pure, unit-tested ones are listed below
   lib/sim-engine.js- rule tables (RULES / INT_RULES / WATZ_RULE), grid sizes, cell caps, step kernel
-  lib/sim-core.js  - pure HQST core (applyH, solveCN — Crank-Nicolson); unit-tested
+  lib/sim-core.js  - pure HQST core (applyH, solveCN — Crank-Nicolson) + HQST_PARAMS, the single source of J/V/dt for App and worker; unit-tested
+  lib/png-text.js  - pure PNG chunk reader/writer: CRC-32, fail-closed parser, iTXt build/read/insert, synchronous Blob splice; unit-tested
   lib/hex-geom.js  - pure hex cube-coord geometry (oddRToCube/cubeToOddR/hexDist/CUBE_DIRS); unit-tested
   lib/popgraph.js  - pure population-sparkline ring buffer + path scaling (push/reset/buildPaths); unit-tested
   lib/presets.js   - pure pattern-gallery: built-in seeds (verified alive), serialize/validate (fail-closed), localStorage persistence, thumbnail sampling; unit-tested
