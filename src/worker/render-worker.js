@@ -28,6 +28,7 @@ import {
   buildNeighbors, mkHqstWork, stepHQST, stepReiter, stepWater, stepCollatz, stepGenes,
   stepLife as stepLifeCore, RMETA, INT_META, WATZ_META,
 } from "../lib/sim-engine.js";
+import { HQST_PARAMS, HQST_DIVERGENCE_BOUND } from "../lib/sim-core.js"; // eine Quelle mit App.tsx
 import { renderRaster } from "../lib/raster-render.js";
 import { renderHex } from "../lib/hex-render.js";
 import { usesRasterPath } from "../lib/ui-gestures.js";
@@ -129,14 +130,14 @@ function stepRval() {
   const dmask = neigh.mask;
   const n = fld.length, C2 = C;
   if (rule === "hqst") {
-    const conv = stepHQST(fld, fim, NL, 0.15, 0.0, 0.5, fBuf, fBufIm, hqstWork, cfg.solverId);
+    const conv = stepHQST(fld, fim, NL, HQST_PARAMS.J, HQST_PARAMS.V, HQST_PARAMS.dt, fBuf, fBufIm, hqstWork, cfg.solverId);
     if (conv === false && !solverWarn) solverWarn = true;
     let tmp;
     tmp = fld; fld = fBuf; fBuf = tmp;
     tmp = fim; fim = fBufIm; fBufIm = tmp;
     let maxA = 0, bad = false;
     for (let i = 0; i < n; i++) { const a = Math.abs(fld[i]) + Math.abs(fim[i]); if (a > maxA) maxA = a; if (!Number.isFinite(a)) { bad = true; break; } }
-    if (bad || maxA > 1e4) { fld.fill(0); fim.fill(0); diverged = true; running = false; }
+    if (bad || maxA > HQST_DIVERGENCE_BOUND) { fld.fill(0); fim.fill(0); diverged = true; running = false; }
   } else if (rule === "water") {
     const out = stepWater(fld, NL, C2, fBuf); fBuf = fld; fld = out;
   } else if (rule === "collatz") {

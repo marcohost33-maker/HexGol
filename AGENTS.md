@@ -121,10 +121,14 @@ src/
   │   ├── sim-engine.js   # SINGLE-SOURCE engine: rules, GRID_SIZES, buildNeighbors,
   │   │                   #   boolean stepLife (unit-tested parity), all rval steps
   │   │                   #   (snow/water/HQST/collatz/genes), colours
-  │   ├── sim-core.js     # HQST tight-binding applyH + Crank-Nicolson solveCN
+  │   ├── sim-core.js     # HQST tight-binding applyH + Crank-Nicolson solveCN;
+  │   │                   #   HQST_PARAMS = single source of J/V/dt (App + worker)
   │   ├── hex-geom.js     # hex cube-coordinate geometry (Red Blob Games)
   │   ├── raster-render.js# shared ImageData raster path (main + worker, no copy-drift)
   │   ├── snapshot.js     # pure share/download dispatcher + filename/watermark (Web Share L2)
+  │   │                   #   + run snapshot golhex.snapshot.v1 (make/parse)
+  │   ├── png-text.js     # PNG chunks: CRC-32, fail-closed parser, iTXt build/read/
+  │   │                   #   insert, sync Blob splice (snapshot PNG carries its run)
   │   ├── recorder.js     # pure recorder state machine + codec negotiation + mockable
   │   │                   #   captureStream/MediaRecorder controller (Feature 2 video)
   │   ├── worker-support.js# OffscreenCanvas feature-detection (fail-closed)

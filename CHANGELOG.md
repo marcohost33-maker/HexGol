@@ -43,7 +43,28 @@ und `docs/` (z.B. Re-Konvergenz 2026-06-04, v31→v31.0).
   `package.json` and `CITATION.cff` declare Apache-2.0. The build emits `LICENSE` and
   `NOTICE` into `dist/`, so the deployed app carries them (Apache-2.0 section 4).
 
+### Fixed
+- **Run snapshots now record the boundary mode.** The Globalarchiv JSON export
+  (`golhex.snapshot.v1`) claimed exact reproducibility but omitted `boundaryMode`
+  (fixed vs. reflecting wall), which `step()` reads; a run with the reflecting wall was
+  restored with the fixed wall. Old snapshots without the field load as `"null"` (fixed
+  wall), which is what they were recorded with unless the user had switched.
+
 ### Added
+- **Snapshot PNGs carry their run (provenance).** The 📷 image embeds a `golhex.snapshot`
+  `iTXt` chunk with the run snapshot (seed, configuration, generation, app version and
+  commit); "Laden" in the Globalarchiv accepts the PNG and restores the run. New pure,
+  fail-closed module `src/lib/png-text.js` (CRC-32, chunk parser, iTXt build/read/insert,
+  synchronous `Blob` splice so the iOS share keeps its user activation). If embedding
+  fails, the image is still shared and the message says "ohne Laufdaten". Closes the
+  gap the R2 report found in the published HQST images (Gen 1591/1609: no seed,
+  parameters or log) for images made from now on; it does not recover those two.
+- **HQST parameters single-sourced.** `HQST_PARAMS` (J = 0.15, V = 0, dt = 0.5) and
+  `HQST_DIVERGENCE_BOUND` live in `src/lib/sim-core.js`; `App.tsx` and the render worker
+  import them instead of repeating the literals. `hqstCnContraction(J, V, dt)` gives the
+  Gershgorin bound (dt/2)(6|J| + |V|) of the Crank-Nicolson fixed-point iteration
+  (0.225 today; the iteration converges below 1). `sim-engine.js` is untouched, so the
+  Golden contracts' engine blob is unchanged.
 - Planar water Golden Vector contract v1 (`contracts/golhex-planar-water-golden-v1/`,
   `scripts/generate-planar-water-golden.mjs`): two bit-exact `stepWater` profiles (edge,
   box-torus) for `golhex-3d`, each with a counterexample. Fixture strength is gated in
