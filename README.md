@@ -178,19 +178,6 @@ docs/
   watzlawick-rule.md       - WZL formula-rule: Watzlawick's 5 axioms -> cell rule
 ```
 
-## URL parameters
-
-| Parameter | Purpose                                      |
-|-----------|----------------------------------------------|
-| `?seed=N` | set the deterministic randomize() seed       |
-| `#g=N`    | initial grid size index (0 = S … 7 = 5XL 500x500) |
-| `#r=N`    | initial rule index                           |
-| `#p=Name` | initial pattern (e.g. `Block`, `Pentagon`)   |
-| `#w=0/1`  | wrap (`1`) or edge-clamp (`0`) topology      |
-| `#m=circ` | color mix mode (`circ` or `maj`)             |
-| `#d=N`    | density preset (0..4)                        |
-| `#s=N`    | seed (also persisted in the URL hash)        |
-
 ## Hardware notes
 
 - Cells render as sprite hexagons when on-screen radius >= 4 device-px,

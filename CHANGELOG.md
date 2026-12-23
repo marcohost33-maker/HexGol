@@ -49,6 +49,8 @@ exported as JSON by v33.5.0 are still accepted; what they replay follows the new
 - **Dependencies and toolchain:** React 19.3.0 -> 19.3.1, Vite 8.2 -> 8.4, Vitest 4 -> 5.
   Building from source now needs Node `^22.22.2 || ^24.15.0 || >=26.0.0` (was `>=20`), and
   `npm run build` enforces a bundle-size budget (`bundle-budget.json`).
+- **README:** removed the "URL parameters" section. The app does not read any URL
+  parameter; the section described an earlier implementation.
 - **Golden contract provenance:** the recorded `engineBlobSha` is the blob a contract was
   generated from. A new engine blob is now accepted only while the contract regenerates
   byte-for-byte (`assertProvenance()` in the three planar producers); a byte change under a
