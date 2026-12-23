@@ -9,8 +9,8 @@ Tests run as required checks on every pull request: `unit` (Vitest plus producti
 `e2e` (Playwright visual and DOM tests). Branch protection on `main` requires both, admins included.
 
 **Live:** <https://golhex.pages.dev> — runs in the browser, installable as a PWA, no account, no tracking.
-Live version: v33.5.0 (as of 2026-12-11); `main` is further ahead. Deploys are triggered by hand, so the
-live site can trail `main` — the deployed commit is listed in [`/version.json`](https://golhex.pages.dev/version.json).
+The deployed version and commit are listed in [`/version.json`](https://golhex.pages.dev/version.json). Deploys are
+triggered by hand, so the live site can trail `main`; what changed per version is in [CHANGELOG.md](CHANGELOG.md).
 
 <p align="center">
   <img src="docs/images/golhex-evolved.png" alt="GolHex desktop view: a hexagonal Game of Life field after 25 generations, with colour tabs, population graph and playback controls" width="760">
@@ -177,19 +177,6 @@ docs/
   release-notes-v17.14.md  - this version's hardening list
   watzlawick-rule.md       - WZL formula-rule: Watzlawick's 5 axioms -> cell rule
 ```
-
-## URL parameters
-
-| Parameter | Purpose                                      |
-|-----------|----------------------------------------------|
-| `?seed=N` | set the deterministic randomize() seed       |
-| `#g=N`    | initial grid size index (0 = S … 7 = 5XL 500x500) |
-| `#r=N`    | initial rule index                           |
-| `#p=Name` | initial pattern (e.g. `Block`, `Pentagon`)   |
-| `#w=0/1`  | wrap (`1`) or edge-clamp (`0`) topology      |
-| `#m=circ` | color mix mode (`circ` or `maj`)             |
-| `#d=N`    | density preset (0..4)                        |
-| `#s=N`    | seed (also persisted in the URL hash)        |
 
 ## Hardware notes
 

@@ -7,6 +7,14 @@ und `docs/` (z.B. Re-Konvergenz 2026-06-04, v31→v31.0).
 
 ## [Unreleased]
 
+## [33.6.0] - 2026-12-23
+
+Changes since the live build of v33.5.0 (commit 20312c6). **The same seed and settings can
+evolve differently than in v33.5.0** when A5 = sym or an INT rule is active; with A1 and a
+non-rectangular frame, the displayed cells and statistics change. The storage code for save
+states and own presets (`savestate.js`, `presets.js`) is unchanged, and run snapshots
+exported as JSON by v33.5.0 are still accepted; what they replay follows the new rules.
+
 ### Changed
 - **BEHAVIOUR CHANGE — Watzlawick A5 "sym" now implements the documented rule**
   (owner decision E3, 2026-11-22; branch `vero/engine-a5-int-fixes`). With S = the largest same-coloured
@@ -30,6 +38,19 @@ und `docs/` (z.B. Re-Konvergenz 2026-06-04, v31→v31.0).
   `births`. Nothing outside the frame is born any more. Inside the frame, and with the
   box frame, every generation stays bit-identical (cell neighbours never point outside
   the frame). The Golden contracts are unaffected (no profile uses A1).
+- **9-rule profile (9R-v1.2.0) evaluates R4/R5/R6 on measured data** (#228): births and
+  deaths per step (R4) and the centroid of the live cells (R5/R6); where a quantity is not
+  determined the rule reads "offen". The profile only observes. Its code is now loaded on
+  first use as a separate chunk, which the service worker precaches.
+- **9-rule profile: pausing no longer produces final verdicts** (#230); they stay
+  provisional and can change after resuming.
+- **Accessible names of "Fit" and "1. Figur" now start with the visible label**
+  (WCAG 2.5.3, #236).
+- **Dependencies and toolchain:** React 19.3.0 -> 19.3.1, Vite 8.2 -> 8.4, Vitest 4 -> 5.
+  Building from source now needs Node `^22.22.2 || ^24.15.0 || >=26.0.0` (was `>=20`), and
+  `npm run build` enforces a bundle-size budget (`bundle-budget.json`).
+- **README:** removed the "URL parameters" section. The app does not read any URL
+  parameter; the section described an earlier implementation.
 - **Golden contract provenance:** the recorded `engineBlobSha` is the blob a contract was
   generated from. A new engine blob is now accepted only while the contract regenerates
   byte-for-byte (`assertProvenance()` in the three planar producers); a byte change under a
@@ -41,7 +62,8 @@ und `docs/` (z.B. Re-Konvergenz 2026-06-04, v31→v31.0).
   `NOTICE` names the copyright holder (Coworker Research / Coworkerz) and records that
   versions released before 2026-10-16 (through commit 6a451fd, v33.5.0) stay MIT-licensed.
   `package.json` and `CITATION.cff` declare Apache-2.0. The build emits `LICENSE` and
-  `NOTICE` into `dist/`, so the deployed app carries them (Apache-2.0 section 4).
+  `NOTICE` into `dist/`, so the deployed app carries them (Apache-2.0 section 4). The
+  live build 20312c6 already contained this change; 33.6.0 is the first version number for it.
 
 ### Fixed
 - **Run snapshots now record the boundary mode.** The Globalarchiv JSON export
@@ -63,8 +85,9 @@ und `docs/` (z.B. Re-Konvergenz 2026-06-04, v31→v31.0).
   `HQST_DIVERGENCE_BOUND` live in `src/lib/sim-core.js`; `App.tsx` and the render worker
   import them instead of repeating the literals. `hqstCnContraction(J, V, dt)` gives the
   Gershgorin bound (dt/2)(6|J| + |V|) of the Crank-Nicolson fixed-point iteration
-  (0.225 today; the iteration converges below 1). `sim-engine.js` is untouched, so the
-  Golden contracts' engine blob is unchanged.
+  (0.225 today; the iteration converges below 1). This item does not touch
+  `sim-engine.js`, so it leaves the Golden contracts' engine blob unchanged.
+- Planar Golden Vector contract v2 (#222): a profile matrix for `golhex-3d`. No engine change.
 - Planar water Golden Vector contract v1 (`contracts/golhex-planar-water-golden-v1/`,
   `scripts/generate-planar-water-golden.mjs`): two bit-exact `stepWater` profiles (edge,
   box-torus) for `golhex-3d`, each with a counterexample. Fixture strength is gated in
