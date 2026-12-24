@@ -2,11 +2,15 @@
 
 **Game of Life on a real hexagonal grid — plus a real-valued physics layer and a small quantum simulation.**
 
-[![unit](https://github.com/marcohost33-maker/HexGol/actions/workflows/unit-tests.yml/badge.svg)](https://github.com/marcohost33-maker/HexGol/actions/workflows/unit-tests.yml)
-[![e2e](https://github.com/marcohost33-maker/HexGol/actions/workflows/visual-regression.yml/badge.svg)](https://github.com/marcohost33-maker/HexGol/actions/workflows/visual-regression.yml)
+[![zizmor](https://github.com/marcohost33-maker/HexGol/actions/workflows/zizmor.yml/badge.svg)](https://github.com/marcohost33-maker/HexGol/actions/workflows/zizmor.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
+Tests run as required checks on every pull request: `unit` (Vitest plus production build) and
+`e2e` (Playwright visual and DOM tests). Branch protection on `main` requires both, admins included.
+
 **Live:** <https://golhex.pages.dev> — runs in the browser, installable as a PWA, no account, no tracking.
+The deployed version and commit are listed in [`/version.json`](https://golhex.pages.dev/version.json). Deploys are
+triggered by hand, so the live site can trail `main`; what changed per version is in [CHANGELOG.md](CHANGELOG.md).
 
 <p align="center">
   <img src="docs/images/golhex-evolved.png" alt="GolHex desktop view: a hexagonal Game of Life field after 25 generations, with colour tabs, population graph and playback controls" width="760">
@@ -26,6 +30,19 @@ GolHex is a Carter-Bays **hex-topology cellular automaton** (Hexagonal Game of L
 <p align="center">
   <img src="docs/images/golhex-mobile.png" alt="GolHex on a phone-sized screen" width="260">
 </p>
+
+### Snapshot images carry their run
+
+The 📷 snapshot PNG embeds the run that produced it: an uncompressed `iTXt` chunk
+(keyword `golhex.snapshot`, schema `golhex.snapshot.v1`, see the W3C PNG 3rd edition)
+holds seed, rule, simulation mode, frame, boundary mode, solver and the generation the
+image shows. **Tab 4 Physik → Globalarchiv → "Laden"** accepts such a PNG as well as the
+JSON export and restores the configuration; "Neu initialisieren" and running to the
+recorded generation then reproduces the image. This holds only for runs **without manual
+edits after seeding** (drawing, stamps), and a PNG without the chunk (older snapshots,
+foreign images, images re-encoded by a messenger that strips metadata) is rejected with a
+message, never loaded silently. The chunk is spliced into the blob synchronously, so the
+iOS Safari share sheet keeps its user activation.
 
 ## Status
 
@@ -136,7 +153,8 @@ src/
   worker/          - OffscreenCanvas render worker
   lib/             - 21 modules; the pure, unit-tested ones are listed below
   lib/sim-engine.js- rule tables (RULES / INT_RULES / WATZ_RULE), grid sizes, cell caps, step kernel
-  lib/sim-core.js  - pure HQST core (applyH, solveCN — Crank-Nicolson); unit-tested
+  lib/sim-core.js  - pure HQST core (applyH, solveCN — Crank-Nicolson) + HQST_PARAMS, the single source of J/V/dt for App and worker; unit-tested
+  lib/png-text.js  - pure PNG chunk reader/writer: CRC-32, fail-closed parser, iTXt build/read/insert, synchronous Blob splice; unit-tested
   lib/hex-geom.js  - pure hex cube-coord geometry (oddRToCube/cubeToOddR/hexDist/CUBE_DIRS); unit-tested
   lib/popgraph.js  - pure population-sparkline ring buffer + path scaling (push/reset/buildPaths); unit-tested
   lib/presets.js   - pure pattern-gallery: built-in seeds (verified alive), serialize/validate (fail-closed), localStorage persistence, thumbnail sampling; unit-tested
@@ -160,19 +178,6 @@ docs/
   watzlawick-rule.md       - WZL formula-rule: Watzlawick's 5 axioms -> cell rule
 ```
 
-## URL parameters
-
-| Parameter | Purpose                                      |
-|-----------|----------------------------------------------|
-| `?seed=N` | set the deterministic randomize() seed       |
-| `#g=N`    | initial grid size index (0 = S … 7 = 5XL 500x500) |
-| `#r=N`    | initial rule index                           |
-| `#p=Name` | initial pattern (e.g. `Block`, `Pentagon`)   |
-| `#w=0/1`  | wrap (`1`) or edge-clamp (`0`) topology      |
-| `#m=circ` | color mix mode (`circ` or `maj`)             |
-| `#d=N`    | density preset (0..4)                        |
-| `#s=N`    | seed (also persisted in the URL hash)        |
-
 ## Hardware notes
 
 - Cells render as sprite hexagons when on-screen radius >= 4 device-px,
@@ -184,6 +189,14 @@ docs/
 - Dirty-bbox tracking lets the render path clip to the affected screen
   region when paint coverage is below 60%, with full-frame fallback above
   that or after viewport changes.
+
+## Contributing
+
+Issues and pull requests are welcome. The shared
+[contributing guide](https://github.com/marcohost33-maker/.github/blob/main/CONTRIBUTING.md) and
+[code of conduct](https://github.com/marcohost33-maker/.github/blob/main/CODE_OF_CONDUCT.md) apply;
+security reports go through [SECURITY.md](SECURITY.md). Agent and maintainer conventions are in
+[AGENTS.md](AGENTS.md).
 
 ## License
 

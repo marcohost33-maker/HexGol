@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import zlib from "node:zlib";
 
 // v33 PR-D: Canvas-Snapshot teilen (Web Share L2 + Download-Fallback).
 // Realer DOM-/Verhaltens-Kontrakt (KEINE window.telemetry-Hooks, AGENTS.md §2):
@@ -9,6 +10,23 @@ import { test, expect } from "@playwright/test";
 //     mit einem File-Array (PNG) im selben Klick aufgerufen wird.
 //   - Keine Konsolen-/Page-Fehler im ganzen Ablauf.
 // Laeuft im "mobile"-Projekt (390x844, playwright.config.ts).
+
+// Unabhaengiger PNG-Leser fuer den Test (node:zlib.crc32 als Orakel, nicht png-text.js):
+// liefert alle Chunks und prueft jeden CRC.
+function pngChunks(buf: Buffer): { type: string; data: Buffer }[] {
+  const out: { type: string; data: Buffer }[] = [];
+  let o = 8;
+  while (o < buf.length) {
+    const len = buf.readUInt32BE(o);
+    const type = buf.toString("latin1", o + 4, o + 8);
+    const data = buf.subarray(o + 8, o + 8 + len);
+    const crc = buf.readUInt32BE(o + 8 + len);
+    if (crc !== zlib.crc32(buf.subarray(o + 4, o + 8 + len))) throw new Error(`CRC falsch in ${type}`);
+    out.push({ type, data });
+    o += 12 + len;
+  }
+  return out;
+}
 
 function attachErrorGuards(page: import("@playwright/test").Page, errors: string[]) {
   page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
@@ -53,6 +71,65 @@ test.describe("GolHex v33 Snapshot teilen (PR-D)", () => {
 
     await expect(page.getByTestId("snap-msg")).toContainText("Heruntergeladen");
     expect(errors, "keine Fehler im Download-Ablauf").toEqual([]);
+  });
+
+  test("📷 Bild traegt die Laufdaten (iTXt) und laesst sich ueber 'Laden' zurueckholen", async ({ page }) => {
+    const errors: string[] = [];
+    attachErrorGuards(page, errors);
+    await page.addInitScript(() => {
+      // @ts-expect-error Test-Stub
+      delete navigator.canShare;
+      // @ts-expect-error Test-Stub
+      delete navigator.share;
+    });
+    await page.goto("/");
+    await page.waitForTimeout(400);
+    await page.getByRole("button", { name: "Random", exact: true }).click();
+    await page.waitForTimeout(200);
+
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByTestId("snapshot-btn").click();
+    const download = await downloadPromise;
+    const name = download.suggestedFilename();
+    const stream = await download.createReadStream();
+    const parts: Buffer[] = [];
+    for await (const c of stream) parts.push(c as Buffer);
+    const buf = Buffer.concat(parts);
+
+    // Struktur: gueltige CRCs, IHDR zuerst, IEND zuletzt, genau ein golhex-iTXt.
+    const chunks = pngChunks(buf);
+    expect(chunks[0].type).toBe("IHDR");
+    expect(chunks[chunks.length - 1].type).toBe("IEND");
+    const ours = chunks.filter((c) => c.type === "iTXt" && c.data.toString("latin1", 0, 16) === "golhex.snapshot\u0000");
+    expect(ours, "genau ein golhex.snapshot-iTXt").toHaveLength(1);
+    // keyword(15) 0 | flag 0 | method 0 | lang 0 | transl 0 | UTF-8-Text
+    const d = ours[0].data;
+    expect([...d.subarray(15, 20)]).toEqual([0, 0, 0, 0, 0]);
+    const snap = JSON.parse(d.subarray(20).toString("utf8"));
+    expect(snap.schema).toBe("golhex.snapshot.v1");
+    expect(snap.config.seed).toBe(12345);
+    expect(snap.config.boundaryMode, "boundaryMode ist Teil der Laufdaten").toBe("null");
+    expect(typeof snap.config.simMode).toBe("string");
+    expect(`gen${snap.gen}.png`, "Generation im Bild = Generation im Dateinamen").toBe(name.slice(name.indexOf("_gen") + 1));
+
+    // Zurueckladen: Physik-Tab -> Globalarchiv -> "Laden" mit genau diesem Bild.
+    await page.getByRole("button", { name: "Tab 4 Physik" }).click();
+    await page.getByTestId("arch-load-input").setInputFiles({ name, mimeType: "image/png", buffer: buf });
+    await expect(page.getByTestId("arch-msg")).toContainText("Aus Bild geladen (Seed 12345");
+
+    // Gegenprobe: ein PNG OHNE Laufdaten wird ehrlich abgewiesen, nicht still geladen.
+    const plain = Buffer.concat(chunks.filter((c) => c.type !== "iTXt").map((c) => {
+      const len = Buffer.alloc(4); len.writeUInt32BE(c.data.length);
+      const t = Buffer.from(c.type, "latin1");
+      const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32(Buffer.concat([t, c.data])));
+      return Buffer.concat([len, t, c.data, crc]);
+    }));
+    await page.getByTestId("arch-load-input").setInputFiles({
+      name: "fremd.png", mimeType: "image/png", buffer: Buffer.concat([buf.subarray(0, 8), plain]),
+    });
+    await expect(page.getByTestId("arch-msg")).toContainText("keine GolHex-Laufdaten");
+
+    expect(errors, "keine Fehler im Ablauf").toEqual([]);
   });
 
   test("📷 Share-Pfad: navigator.share wird mit PNG-File-Array aufgerufen", async ({ page }) => {

@@ -39,3 +39,23 @@ export function solveCN(re, im, NL, J, V, dt, reBuf, imBuf, work) {
   }
   return conv;
 }
+
+// --- HQST-Parameter: EINE Quelle fuer Main-Thread UND Worker ------------------
+// Bis 2026-12-17 standen J/V/dt doppelt: als Konstanten in App.tsx und als nackte
+// Literale (0.15, 0.0, 0.5, Schranke 1e4) im stepRval des Render-Workers. Eine
+// Aenderung an nur einer Stelle haette Main- und Worker-Lauf still auseinander-
+// laufen lassen (gleiche Klasse wie der Copy-Drift, den sim-core.js beheben soll).
+export const HQST_PARAMS = Object.freeze({ J: 0.15, V: 0.0, dt: 0.5 });
+// Divergenz-Waechter: CN ist normerhaltend, die Amplitude pro Zelle bleibt O(1).
+// Eine Amplitude ueber dieser Schranke ist eindeutig Verfahrensdivergenz (Euler/
+// RK4), liegt aber weit unter dem Float32-Ueberlauf (~3.4e38).
+export const HQST_DIVERGENCE_BOUND = 1e4;
+
+// A-priori-Konvergenzmass der CN-Fixpunkt-Iteration in solveCN: die Iteration
+// x <- b - i*a*H*x ist eine Kontraktion, wenn a*rho(H) < 1 mit a = dt/2. Fuer das
+// Grad-6-Hex-Tight-Binding mit konstantem V gilt (Gershgorin) rho(H) <= 6|J| + |V|.
+// Rueckgabe < 1 => Konvergenz garantiert; >= 1 => keine Garantie (solveCN meldet
+// dann ggf. false). Fehlerabnahme pro Iteration ~ dieser Faktor.
+export function hqstCnContraction(J, V, dt) {
+  return (Math.abs(dt) / 2) * (6 * Math.abs(J) + Math.abs(V));
+}

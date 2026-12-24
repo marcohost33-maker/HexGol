@@ -13,6 +13,7 @@ import {
   oddRToCube, cubeToOddR, hexDist, CUBE_DIRS,
   cubeRing, cubeDisk, kColorByIndex, balancedAngularSectors,
 } from "./lib/sim-engine.js";
+import { HQST_PARAMS, HQST_DIVERGENCE_BOUND } from "./lib/sim-core.js"; // HQST-Parameter: eine Quelle (Main + Worker)
 import Splash from "./lib/Splash.jsx"; // v33 Branding: einmaliger Intro-/Splash-Screen (additiv)
 import ConwayIntro, { introSeen } from "./lib/ConwayIntro.jsx"; // Bildungs-Intro (einmalig, nach Splash; ⓘ re-open)
 import { renderRaster } from "./lib/raster-render.js"; // geteilter Raster-Pfad (Worker + Main)
@@ -36,7 +37,10 @@ import {
 // v33 PR-D: Canvas-Snapshot teilen (Web Share L2 + Download-Fallback).
 import {
   buildSnapshotFilename, buildWatermarkLabel, canvasToBlob, shareOrDownloadBlob,
+  makeRunSnapshot, parseRunSnapshot, RUN_SNAPSHOT_PNG_KEYWORD,
 } from "./lib/snapshot.js";
+// Lauf-Provenienz im Snapshot-PNG (iTXt): Bild -> Seed + Parameter -> reproduzierbar.
+import { buildITXtChunk, spliceChunkBeforeIend, readPngITXt, hasPngSignature } from "./lib/png-text.js";
 // v34 Feature 2: Feld-Evolution als Video aufnehmen + teilen (dep-frei,
 // captureStream + MediaRecorder; ehrliche iOS-Caveat im UI/README).
 import {
@@ -84,7 +88,8 @@ export const APP_COMMIT: string | null =
 // J = Hopping, V = On-Site-Potential, dt = Zeitschritt. Hier ZENTRAL benannt,
 // damit die Divergenz-Schranke unten nachweislich aus DIESEN Annahmen folgt
 // (statt einer magischen 1e4).
-const HQST_J = 0.15, HQST_V = 0.0, HQST_DT = 0.5;
+// Werte: Single Source in sim-core.js (HQST_PARAMS), vom Worker identisch importiert.
+const { J: HQST_J, V: HQST_V, dt: HQST_DT } = HQST_PARAMS;
 // Crank-Nicolson ist unitaer/normerhaltend: ||psi||_2 = const. Damit bleibt die
 // Amplitude pro Zelle O(1) (Norm auf die Zellzahl verteilt). Konvergenz der
 // CN-Fixpunkt-Iteration ist garantiert, solange a*||H|| < 1 mit a = dt/2 und
@@ -94,7 +99,7 @@ const HQST_J = 0.15, HQST_V = 0.0, HQST_DT = 0.5;
 // exponentiell. Eine entgleiste Amplitude > HQST_DIVERGENCE_BOUND ist also
 // EINDEUTIG Verfahrensdivergenz: weit ueber dem O(1)-Normband, aber noch unter
 // dem Float32-Ueberlauf (~3.4e38), damit der Waechter VOR Inf/NaN greift.
-const HQST_DIVERGENCE_BOUND = 1e4;
+// HQST_DIVERGENCE_BOUND (1e4): ebenfalls aus sim-core.js importiert.
 
 // v33 PR-E: buildNeighbors-opts aus dem aktuellen Form-Zustand ableiten. EINE
 // Quelle fuer Main-Thread (Grid-Effekt) UND Worker-init-Nachricht -> Maske
@@ -2605,15 +2610,17 @@ export default function GolHex() {
   // Speichert die VOLLSTAENDIGE Lauf-Konfiguration (Seed + alle Parameter), sodass
   // ein Lauf exakt rekonstruierbar ist. Provenienz-Stil aus Q-Forge: jeder
   // Schnappschuss traegt Schema, Zeitstempel und Projektkennung.
+  // Vollstaendige Lauf-Konfiguration: alles, was Anfangsbedingung oder Dynamik
+  // beeinflusst. boundaryMode (feste vs. reflektierende Wand) fehlte bis 2026-12-17,
+  // obwohl step() es auswertet -- ein "exakt reproduzierbarer" Schnappschuss mit
+  // reflektierender Wand lief nach dem Laden mit fester Wand weiter.
+  const currentRunConfig = () => ({
+    simMode, rvalRule, ruleIdx, ruleSrc, watzOnly, ax, a5, colorMode,
+    torusOn, boundaryMode, frameShape, openSys, sysTheory, sysSetpoint, solverId,
+    sizeIdx, circleRadius, ellipseA, ellipseB, polygon: freeformPolygon, seed,
+  });
   const exportSnapshot = () => {
-    const snap = {
-      schema: "golhex.snapshot.v1", project: "Coworker Research", created: new Date().toISOString(),
-      config: {
-        simMode, rvalRule, ruleIdx, ruleSrc, watzOnly, ax, a5, colorMode,
-        torusOn, frameShape, openSys, sysTheory, sysSetpoint, solverId,
-        sizeIdx, circleRadius, ellipseA, ellipseB, polygon: freeformPolygon, seed,
-      },
-    };
+    const snap = makeRunSnapshot({ config: currentRunConfig(), app: { version: APP_VERSION, commit: APP_COMMIT } });
     downloadBlob(JSON.stringify(snap, null, 2), `golhex_snapshot_${seed}_${Date.now()}.json`, "application/json");
     setArchMsg(`Schnappschuss gespeichert (Seed ${seed}). Exakt reproduzierbar.`);
   };
@@ -2628,6 +2635,9 @@ export default function GolHex() {
     if (cfgObj.a5) setA5(cfgObj.a5);
     if (cfgObj.colorMode) setColorMode(cfgObj.colorMode);
     if (typeof cfgObj.torusOn === "boolean") setTorusOn(cfgObj.torusOn);
+    // Altbestand ohne boundaryMode: Default "null" (feste Wand) -- genau das, was
+    // diese Dateien beim Export stillschweigend angenommen hatten.
+    setBoundaryMode(cfgObj.boundaryMode === "adiabatic" ? "adiabatic" : "null");
     if (cfgObj.frameShape) setFrameShape(cfgObj.frameShape);
     if (typeof cfgObj.openSys === "boolean") setOpenSys(cfgObj.openSys);
     if (typeof cfgObj.sysTheory === "boolean") setSysTheory(cfgObj.sysTheory);
@@ -2641,14 +2651,33 @@ export default function GolHex() {
     if (typeof cfgObj.seed === "number") setSeed(cfgObj.seed);
     setArchMsg(`Schnappschuss geladen (Seed ${cfgObj.seed}). "Neu initialisieren" reproduziert den Lauf.`);
   };
+  // Laedt einen Lauf-Schnappschuss aus einer JSON-Datei ODER aus einem GolHex-
+  // Snapshot-PNG (iTXt "golhex.snapshot"). Fremde Schemata, kaputte PNGs (CRC)
+  // und PNGs ohne GolHex-Provenienz werden mit ehrlicher Meldung abgelehnt.
   const importSnapshot = (ev) => {
     const file = ev.target.files && ev.target.files[0]; if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      try { const obj = JSON.parse(String(reader.result)); applySnapshot(obj.config || obj); }
-      catch (e) { setArchMsg("Fehler: Datei ist kein gueltiger GolHex-Schnappschuss."); }
+      try {
+        const bytes = new Uint8Array(reader.result as ArrayBuffer);
+        let obj, fromPng = false;
+        if (hasPngSignature(bytes)) {
+          const text = readPngITXt(bytes, RUN_SNAPSHOT_PNG_KEYWORD);
+          if (text == null) { setArchMsg("Dieses Bild traegt keine GolHex-Laufdaten (aelterer Snapshot oder fremdes PNG)."); return; }
+          obj = JSON.parse(text); fromPng = true;
+        } else {
+          obj = JSON.parse(new TextDecoder("utf-8").decode(bytes));
+        }
+        const run = parseRunSnapshot(obj);
+        applySnapshot(run.config);
+        if (fromPng) {
+          setArchMsg(`Aus Bild geladen (Seed ${run.config.seed}${run.gen != null ? `, Bild zeigte Gen ${run.gen}` : ""}). "Neu initialisieren" und bis zu dieser Generation laufen lassen reproduziert den Lauf.`);
+        }
+      } catch (e) {
+        setArchMsg(`Fehler: kein gueltiger GolHex-Schnappschuss (${e && e.message ? e.message : e}).`);
+      }
     };
-    reader.readAsText(file); ev.target.value = "";
+    reader.readAsArrayBuffer(file); ev.target.value = "";
   };
 
   // --- Feature 3: Muster-Galerie & Presets ----------------------------------
@@ -2879,6 +2908,11 @@ export default function GolHex() {
     // async toBlob/share-Pfad laeuft. Sonst kann tickRef bis zum Resolve
     // weitergelaufen sein -> Dateiname gen42, Bild zeigt gen45.
     const snapGen = tickRef.current;
+    // Lauf-Provenienz ebenfalls SYNCHRON einfrieren (gleicher Grund wie snapGen).
+    const runSnap = makeRunSnapshot({
+      config: currentRunConfig(), gen: snapGen, ruleLabel: currentRuleLabel(),
+      app: { version: APP_VERSION, commit: APP_COMMIT },
+    });
     try {
       // Optionales Wasserzeichen: auf eine Kopie zeichnen, damit der Live-Canvas
       // unberuehrt bleibt (kein Flackern im Spielfeld).
@@ -2909,7 +2943,13 @@ export default function GolHex() {
           target = off;
         }
       }
-      const blob = await canvasToBlob(target, "image/png");
+      let blob = await canvasToBlob(target, "image/png");
+      // Provenienz als iTXt vor IEND einsetzen -- synchron (Blob-Komposition, kein
+      // weiteres await vor share(); iOS-Gestenfenster). Scheitert das (z.B. Text
+      // zu gross), wird das Bild OHNE Provenienz geteilt statt gar nicht.
+      let provenance = true;
+      try { blob = spliceChunkBeforeIend(blob, buildITXtChunk(RUN_SNAPSHOT_PNG_KEYWORD, JSON.stringify(runSnap))); }
+      catch { provenance = false; }
       const filename = buildSnapshotFilename(new Date(), snapGen, "png");
       const res = await shareOrDownloadBlob(blob, filename, {
         title: "GolHex",
@@ -2917,7 +2957,7 @@ export default function GolHex() {
       });
       if (res.method === "share" && res.shared) setSnapMsg("Geteilt.");
       else if (res.method === "share" && res.cancelled) setSnapMsg("Teilen abgebrochen.");
-      else setSnapMsg(`Heruntergeladen: ${filename}`);
+      else setSnapMsg(`Heruntergeladen: ${filename}${provenance ? "" : " (ohne Laufdaten)"}`);
     } catch (e) {
       setSnapMsg(`Snapshot fehlgeschlagen: ${e && e.message ? e.message : e}`);
     } finally {
@@ -4014,11 +4054,11 @@ export default function GolHex() {
         <div style={{ display: "flex", gap: 6, marginBottom: 4 }}>
           <button onClick={exportSnapshot} style={{ flex: 1, padding: "8px 4px", borderRadius: 9, fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: MONO, border: `1px solid ${T.border}`, background: T.bg2, color: T.accent }}>Speichern</button>
           <label style={{ flex: 1, padding: "8px 4px", borderRadius: 9, fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: MONO, border: `1px solid ${T.border}`, background: T.bg2, color: T.accent, textAlign: "center" }}>
-            Laden<input type="file" accept="application/json,.json" onChange={importSnapshot} style={{ display: "none" }} />
+            Laden<input type="file" accept="application/json,.json,image/png,.png" onChange={importSnapshot} data-testid="arch-load-input" style={{ display: "none" }} />
           </label>
         </div>
-        <div style={{ fontSize: 10, color: T.sub, opacity: 0.75, fontFamily: MONO, lineHeight: 1.4 }}>
-          {archMsg || "Speichert/laedt die vollstaendige Lauf-Konfiguration (Seed + alle Parameter) als JSON. Mit festem Seed ist jeder Zufallsstart exakt reproduzierbar."}
+        <div data-testid="arch-msg" style={{ fontSize: 10, color: T.sub, opacity: 0.75, fontFamily: MONO, lineHeight: 1.4 }}>
+          {archMsg || "Speichert/laedt die vollstaendige Lauf-Konfiguration (Seed + alle Parameter) als JSON. \"Laden\" nimmt auch ein GolHex-Snapshot-Bild (PNG) -- es traegt dieselben Laufdaten. Mit festem Seed ist jeder Zufallsstart exakt reproduzierbar."}
         </div>
       </div>
 
