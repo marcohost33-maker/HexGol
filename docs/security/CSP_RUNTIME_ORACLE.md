@@ -1,26 +1,45 @@
-# CSP runtime oracle — scope and limits
+# CSP checks: who decides what
 
-Issue: #176.
+Issues: #163, #176, #181.
 
-## What this layer proves
+`public/_headers` ships the production `Content-Security-Policy`. Two checks keep the build
+output and that policy in step. Both judge the pages in `tests/csp-corpus.mjs`, so they cannot
+drift apart unnoticed.
 
-`tests/e2e/csp-runtime.spec.ts` runs the production Vite bundle in Chromium while injecting the exact `Content-Security-Policy` declared in `public/_headers` into the top-level document response. The listener is installed before application scripts run and fails the Playwright test on any `securitypolicyviolation` event observed on that startup/navigation path.
+## 1. Chromium decides (required check `e2e`)
 
-The test also requires the application root to mount. That counter-check matters: "zero violations" is not useful evidence if the page never executed.
+`tests/e2e/csp-runtime.spec.ts` opens every HTML file in `dist/` under the real origin
+`https://golhex.pages.dev`, with the headers `scripts/serve-dist-with-headers.mjs` reads from
+`dist/_headers`. All requests are intercepted; nothing reaches the network. Zero CSP violations
+are accepted, counted as `securitypolicyviolation` events and as console messages.
 
-Because `e2e` is a required check on the protected `main` branch, this runtime oracle becomes a merge gate once the PR lands.
+"Zero" only counts because the same run also proves that violations are seen:
 
-## What this layer does not prove
+- every blocked page in the corpus must report the expected directive
+- every allowed page must report nothing, and its scripts must really have run
+- on every page a sentinel violation must arrive on both channels
 
-A clean browser run is not a proof that the policy permits every possible application path. It observes only the behavior exercised by the test. Lazy routes, feature flags, rare error paths, workers created only after interaction, and future dynamic content require additional representative flows or static analysis.
+## 2. Pre-flight (part of `npm run build`)
 
-It also does not replace static policy analysis. A policy can be wider than necessary while producing zero runtime violations. Conversely, a page can avoid a prohibited path during one run. Therefore issue #176 remains open until the hand-written HTML/CSP partial-parser responsibility is reduced or replaced by standards-based parsing/policy analysis and the adversarial corpus is retained.
+`scripts/verify-csp-contract.mjs` reads the markup with `parse5` and reports only what is clear
+without a browser, or what loading a page does not show:
 
-## Layered target architecture
+- inline scripts, inline event handlers, `javascript:` targets, foreign script sources
+- `'unsafe-inline'` permissions the output does not need, and any `font-src` other than `'self'`
+- remote font hosts in any file of the bundle
 
-1. **Static structure:** standards-based HTML parsing; no regex reconstruction of HTML tokenization/tree construction.
-2. **Static CSP semantics:** evaluate each resource against the directive that actually governs it; do not use one global safe-scheme list as an authorization model.
-3. **Runtime differential:** Chromium with the production header and representative application flows; collect CSP violation events.
-4. **Adversarial regression corpus:** retain the previously found `data-src`, inline-handler, entity-decoding, unterminated-script and directive-mismatch cases as permanent negative tests.
+It does not evaluate images, fonts, styles, connections, list attributes or host sources. If
+such a case matters, add a page to the corpus instead of a rule to the script.
 
-The layers answer different questions and must not be collapsed into a single PASS label.
+It is stricter than the browser in one respect: any attribute named `on` plus letters counts as
+an event handler.
+
+## Limits
+
+- The browser run covers what a page does on load. Code that runs only after interaction, and
+  violations inside workers, are not collected.
+- Only Chromium is tested.
+- The service worker is blocked in the violation run, because it would bypass the interception.
+  A separate test activates it under the same headers.
+- `csp_evaluator` is not used: it rates how strong a policy is and has no function that answers
+  whether a URL is allowed by a directive.
