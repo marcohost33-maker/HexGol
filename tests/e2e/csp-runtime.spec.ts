@@ -1,102 +1,121 @@
-import { expect, test } from "@playwright/test";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { expect, test, type Page } from "@playwright/test";
+import { buildSnapshot, PRODUCTION_ORIGIN } from "../../scripts/serve-dist-with-headers.mjs";
+import { corpus, OK_SCRIPT, pageHtml, productionCsp } from "../csp-corpus.mjs";
 
-// Runtime layer of issue #176.
+// CSP acceptance oracle (#176): Chromium decides, not a re-implementation of CSP.
 //
-// The whole Playwright suite is now served by scripts/serve-dist-with-headers.mjs,
-// which applies the repository's production `/*` headers to every dist response.
-// This spec adds two security-specific witnesses on top of the normal functional
-// e2e suite: document CSP violations and a successfully activated service worker.
-// Existing worker specs therefore run behind the same production-header server.
+// Pages are opened under the real origin https://golhex.pages.dev so that 'self' means what
+// it means live. Nothing leaves the machine: every request is intercepted, own paths are
+// answered by the header server from playwright.config.ts (bytes and headers of dist/),
+// foreign hosts get an empty stub.
 //
-// This remains an integration oracle, not a completeness proof: only executed
-// application paths can emit runtime evidence. Static parser/policy layers remain
-// separately necessary.
+// Violations are collected twice, as `securitypolicyviolation` events of every frame and as
+// console messages. After each page a sentinel violation has to arrive on both channels;
+// without it, "zero violations" could also mean that nobody was listening.
+//
+// Scope: what a page does on load. See docs/security/CSP_RUNTIME_ORACLE.md.
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, "../..");
-const headersText = readFileSync(resolve(root, "public/_headers"), "utf8");
-const cspLine = headersText
-  .split(/\r?\n/)
-  .map((line) => line.trim())
-  .find((line) => line.toLowerCase().startsWith("content-security-policy:"));
+const SENTINEL = "https://csp-sentinel.invalid/";
+const CONTROL = "/__csp/page.html";
 
-if (!cspLine) throw new Error("public/_headers has no Content-Security-Policy line");
-const productionCsp = cspLine.slice(cspLine.indexOf(":") + 1).trim();
+type Control = { html: string; csp?: string };
+
+async function openUnderProductionCsp(page: Page, baseURL: string, path: string, control?: Control) {
+  const events: string[] = [];
+  const messages: string[] = [];
+  const foreign: string[] = [];
+
+  await page.exposeBinding("__cspReport", (_source, violation: string) => events.push(violation));
+  await page.addInitScript(() => {
+    addEventListener("securitypolicyviolation", (event) => {
+      (globalThis as unknown as { __cspReport(v: string): void }).__cspReport(`${event.effectiveDirective} ${event.blockedURI}`);
+    }, true);
+  });
+  page.on("console", (message) => {
+    if (/Content Security Policy/i.test(message.text())) messages.push(message.text());
+  });
+
+  await page.context().route(() => true, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== PRODUCTION_ORIGIN) {
+      foreign.push(url.href);
+      await route.fulfill({ status: 200, body: "" });
+      return;
+    }
+    const isControl = control && (url.pathname === CONTROL || url.pathname === OK_SCRIPT);
+    const response = await route.fetch({ url: new URL(isControl ? "/" : url.pathname, baseURL).href });
+    if (!isControl) {
+      await route.fulfill({ response });
+      return;
+    }
+    const isScript = url.pathname === OK_SCRIPT;
+    const headers = { ...response.headers(), "content-type": isScript ? "text/javascript" : "text/html" };
+    if (control.csp) headers["content-security-policy"] = control.csp;
+    await route.fulfill({ response, headers, body: isScript ? "top.__ran=(top.__ran||0)+1" : control.html });
+  });
+
+  const response = await page.goto(PRODUCTION_ORIGIN + path, { waitUntil: "networkidle" });
+
+  return {
+    response,
+    events,
+    foreign,
+    async settle() {
+      await page.evaluate((src) => {
+        document.head.append(Object.assign(document.createElement("script"), { src }));
+      }, SENTINEL);
+      const arrived = (list: string[]) => list.some((entry) => entry.includes(SENTINEL));
+      await expect.poll(() => ({ sentinelEvent: arrived(events), sentinelMessage: arrived(messages) }))
+        .toEqual({ sentinelEvent: true, sentinelMessage: true });
+      const real = (list: string[]) => list.filter((entry) => !entry.includes(SENTINEL));
+      return { events: real(events), messages: real(messages) };
+    },
+  };
+}
 
 test.describe("production CSP runtime oracle (#176)", () => {
-  test("Chromium starts the app and service worker under the production wildcard headers", async ({ page }) => {
-    await page.addInitScript(() => {
-      const globalWithEvidence = globalThis as typeof globalThis & {
-        __golhexCspViolations?: Array<Record<string, unknown>>;
-      };
-      globalWithEvidence.__golhexCspViolations = [];
-      document.addEventListener("securitypolicyviolation", (event) => {
-        globalWithEvidence.__golhexCspViolations?.push({
-          blockedURI: event.blockedURI,
-          effectiveDirective: event.effectiveDirective,
-          violatedDirective: event.violatedDirective,
-          sourceFile: event.sourceFile,
-          lineNumber: event.lineNumber,
-          columnNumber: event.columnNumber,
-          disposition: event.disposition,
-          statusCode: event.statusCode,
-        });
+  // Service workers would bypass the interception; the last test covers them.
+  test.describe("under the production origin", () => {
+    test.use({ serviceWorkers: "block" });
+
+    const { assets } = buildSnapshot("dist");
+    const pages = [...assets.keys()].filter((path) => path.endsWith(".html"));
+
+    for (const path of pages) {
+      test(`shipped page ${path} causes no violation`, async ({ page, baseURL }) => {
+        const opened = await openUnderProductionCsp(page, baseURL!, `/${path}`);
+        expect(opened.response?.headers()["content-security-policy"]).toBe(productionCsp);
+        expect(await opened.response?.text(), "server delivers another build").toBe(assets.get(path)!.toString("utf8"));
+        // Swallowed markup or a dead bundle must not pass as "nothing was blocked".
+        if (path === "index.html") await expect(page.locator("#root")).not.toBeEmpty();
+        expect(await opened.settle()).toEqual({ events: [], messages: [] });
+        expect(opened.foreign).toEqual([]);
       });
-    });
-
-    const response = await page.goto("/", { waitUntil: "networkidle" });
-    expect(response?.ok(), "production document did not load successfully").toBe(true);
-    expect(response?.headers()["content-security-policy"]).toBe(productionCsp);
-
-    // Counter-witness against a vacuous "zero violations" result: the app really
-    // mounted under the policy.
-    await expect(page.locator("#root")).toBeAttached();
-    await expect(page.locator("#root")).not.toBeEmpty();
-
-    const sw = await page.evaluate(async () => {
-      if (!("serviceWorker" in navigator)) return { supported: false };
-      const result = await Promise.race([
-        navigator.serviceWorker.ready.then((registration) => ({
-          supported: true,
-          active: Boolean(registration.active),
-          scriptURL: registration.active?.scriptURL ?? "",
-          state: registration.active?.state ?? "",
-        })),
-        new Promise<{ supported: true; timeout: true }>((resolveTimeout) =>
-          setTimeout(() => resolveTimeout({ supported: true, timeout: true }), 10_000),
-        ),
-      ]);
-      return result;
-    });
-
-    expect(sw.supported).toBe(true);
-    expect("timeout" in sw ? sw.timeout : false, "service worker did not become ready under production CSP").toBe(false);
-    if (!("timeout" in sw)) {
-      expect(sw.active).toBe(true);
-      expect(sw.state).toBe("activated");
-      expect(sw.scriptURL).toMatch(/\/sw\.js$/);
     }
 
-    // The same wildcard header must be present on the actual worker script bytes.
-    // The successful registration above is the browser-side enforcement witness;
-    // this request is the transport witness that the worker resource carries CSP.
-    const swResponse = await page.request.get("/sw.js");
-    expect(swResponse.ok()).toBe(true);
-    expect(swResponse.headers()["content-security-policy"]).toBe(productionCsp);
+    for (const { name, body, blocked, csp, click, ran, loads } of corpus) {
+      test(`control: ${name} -> ${blocked ?? "clean"}`, async ({ page, baseURL }) => {
+        const opened = await openUnderProductionCsp(page, baseURL!, CONTROL, { html: pageHtml(body), csp });
+        if (click) await page.click(click);
+        if (blocked) await expect.poll(() => opened.events.map((entry) => entry.split(" ")[0])).toContain(blocked);
+        const { events, messages } = await opened.settle();
+        expect(messages.length > 0, messages.join("\n")).toBe(blocked !== null);
+        if (!blocked) expect(events).toEqual([]);
+        expect(opened.foreign, "requested foreign addresses").toEqual(loads ?? []);
+        expect(await page.evaluate(() => (globalThis as { __ran?: number }).__ran ?? 0)).toBe(ran ?? 0);
+      });
+    }
+  });
 
-    const violations = await page.evaluate(() => {
-      const globalWithEvidence = globalThis as typeof globalThis & {
-        __golhexCspViolations?: Array<Record<string, unknown>>;
-      };
-      return globalWithEvidence.__golhexCspViolations ?? [];
+  test("the service worker activates under the production headers", async ({ page }) => {
+    await page.goto("/", { waitUntil: "networkidle" });
+    const worker = await page.evaluate(async () => {
+      const timeout = new Promise<null>((done) => setTimeout(() => done(null), 10_000));
+      const registration = await Promise.race([navigator.serviceWorker.ready, timeout]);
+      return registration && { state: registration.active?.state, url: registration.active?.scriptURL };
     });
-
-    expect(
-      violations,
-      `Chromium emitted document CSP violations under production policy: ${JSON.stringify(violations)}`,
-    ).toEqual([]);
+    expect(worker, "service worker did not become ready").toEqual({ state: "activated", url: expect.stringMatching(/\/sw\.js$/) });
+    const script = await page.request.get("/sw.js");
+    expect(script.headers()["content-security-policy"]).toBe(productionCsp);
   });
 });

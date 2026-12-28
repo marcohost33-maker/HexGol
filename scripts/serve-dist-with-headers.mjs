@@ -9,6 +9,9 @@ import { createServer, validateHeaderName, validateHeaderValue } from 'node:http
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// The one live URL (AGENTS.md). 'self' in the CSP means this origin.
+export const PRODUCTION_ORIGIN = 'https://golhex.pages.dev';
+
 const MIME = new Map([
   ['.html', 'text/html; charset=utf-8'], ['.js', 'text/javascript; charset=utf-8'],
   ['.mjs', 'text/javascript; charset=utf-8'], ['.css', 'text/css; charset=utf-8'],
