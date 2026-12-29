@@ -48,6 +48,12 @@ It is stricter than the browser in these respects:
 - a template with `shadowrootmode` or `for` is read even if its host or marker does not exist
 - pages must be UTF-8, and XML must be well-formed without entity or attribute declarations
 
+## 3. Which page has which result
+
+`node scripts/csp-page-report.mjs dist playwright-report/results.json` lists every shipped page
+with both verdicts. The `e2e` job runs it after Playwright. A result counts only for the exact
+bytes it was measured on. A page without one is `UNCHECKED`, and the job fails.
+
 ## Limits
 
 - The browser run covers what a page does on load. Code that runs only after interaction, and
