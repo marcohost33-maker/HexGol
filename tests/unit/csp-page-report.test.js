@@ -66,6 +66,16 @@ describe("CSP page report (#247)", () => {
     expect(status).toBe(0);
   });
 
+  it("exits 1 when the pre-flight rejects something no page is to blame for", () => {
+    const csp = productionCsp.replace(/font-src [^;]*/, "font-src 'self' data:");
+    expect(csp).not.toBe(productionCsp);
+    const { status, out } = runReport(bothPassed, { _headers: `/*\n  Content-Security-Policy: ${csp}\n` });
+    expect(out).toMatch(/index\.html sha256=\w{12} preflight=passed browser=passed\n/);
+    expect(out).toContain("[csp-pages] pre-flight FAILED (exit 1)");
+    expect(out).not.toContain("OK, every shipped page");
+    expect(status, out).toBe(1);
+  });
+
   it("names the page the pre-flight rejects", () => {
     const { status, out } = runReport(bothPassed, { "about.htm": pageHtml("<script>x()</script>") });
     expect(out).toMatch(/about\.htm sha256=\w{12} preflight=FAILED browser=UNCHECKED\n/);

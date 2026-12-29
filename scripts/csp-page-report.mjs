@@ -47,10 +47,11 @@ const [distDir, reportPath] = process.argv.slice(2);
 if (!distDir || !reportPath) throw new Error("usage: csp-page-report.mjs <dist directory> <Playwright JSON report>");
 
 const browser = browserResults(reportPath);
-const { stdout } = spawnSync(process.execPath, [join(import.meta.dirname, "verify-csp-contract.mjs"), distDir], { encoding: "utf8" });
+const { status, stdout, stderr } = spawnSync(process.execPath, [join(import.meta.dirname, "verify-csp-contract.mjs"), distDir], { encoding: "utf8" });
 const preflight = stdout.split("\n");
 
 let bad = 0;
+let failedPages = 0;
 for (const [path, bytes] of buildSnapshot(distDir).assets) {
   if (!documentKind(path)) continue;
   const sha256 = createHash("sha256").update(bytes).digest("hex");
@@ -58,7 +59,11 @@ for (const [path, bytes] of buildSnapshot(distDir).assets) {
   const line = preflight.find((entry) => entry.startsWith(`[csp-preflight] page ${path}: `));
   const row = { preflight: verdict[line?.split(": ").at(-1)] ?? UNCHECKED, browser: worst(browser.get(`${path} sha256=${sha256}`)) };
   if (!Object.values(row).every((state) => state.startsWith("passed"))) bad += 1;
+  if (row.preflight === verdict.FAIL) failedPages += 1;
   console.log(`[csp-pages] ${path} sha256=${sha256.slice(0, 12)} preflight=${row.preflight} browser=${row.browser}`);
 }
-console.log(`[csp-pages] ${bad ? `${bad} page(s) failed or UNCHECKED` : "OK, every shipped page has both results"}`);
-process.exitCode = bad ? 1 : 0;
+// The pre-flight also rejects things no single page is to blame for, such as a wrong font-src.
+if (status !== 0) console.log(`[csp-pages] pre-flight FAILED (exit ${status}), ${failedPages} page(s) named\n${stderr.trimEnd()}`);
+if (bad) console.log(`[csp-pages] ${bad} page(s) failed or UNCHECKED`);
+if (!bad && status === 0) console.log("[csp-pages] OK, every shipped page has both results");
+process.exitCode = bad || status !== 0 ? 1 : 0;
