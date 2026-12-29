@@ -20,7 +20,25 @@ const MIME = new Map([
   ['.svg', 'image/svg+xml'], ['.png', 'image/png'], ['.jpg', 'image/jpeg'],
   ['.jpeg', 'image/jpeg'], ['.webp', 'image/webp'], ['.ico', 'image/x-icon'],
   ['.woff', 'font/woff'], ['.woff2', 'font/woff2'],
+  ['.htm', 'text/html; charset=utf-8'], ['.shtml', 'text/html; charset=utf-8'],
+  ['.xhtml', 'application/xhtml+xml'], ['.xht', 'application/xhtml+xml'],
+  ['.xml', 'application/xml'], ['.txt', 'text/plain; charset=utf-8'],
 ]);
+
+// undefined = nobody decided yet what this file is. Files without an extension are
+// downloads: Pages sends application/octet-stream plus nosniff (measured 2026-12-29).
+export function knownContentType(path) {
+  const extension = extname(path).toLowerCase();
+  return extension || path.split('/').at(-1).startsWith('.') ? MIME.get(extension) : 'application/octet-stream';
+}
+
+// The files a browser opens as a document that can run scripts (#247). Both CSP checks
+// take their page list from here, so neither can skip a page the other one reads.
+export function documentKind(path) {
+  const type = knownContentType(path) ?? '';
+  if (type.startsWith('text/html')) return 'html';
+  return /[/+]xml$/.test(type) ? 'xml' : null;
+}
 
 // This preview only emulates the one current wildcard CSP/security-header block.
 // Reject other Pages _headers constructs rather than certify a different policy.
@@ -204,7 +222,7 @@ export async function startProductionHeaderServer({
       bytes = assets.get(requested);
     }
     if (!bytes) { done(404, 'not found'); return; }
-    res.setHeader('Content-Type', MIME.get(extname(requested).toLowerCase()) ?? 'application/octet-stream');
+    res.setHeader('Content-Type', knownContentType(requested) ?? 'application/octet-stream');
     res.setHeader('Content-Length', bytes.length);
     res.writeHead(200);
     res.end(req.method === 'HEAD' ? undefined : bytes);

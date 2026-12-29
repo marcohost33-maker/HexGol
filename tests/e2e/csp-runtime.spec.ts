@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { buildSnapshot, PRODUCTION_ORIGIN } from "../../scripts/serve-dist-with-headers.mjs";
+import { buildSnapshot, documentKind, knownContentType, PRODUCTION_ORIGIN } from "../../scripts/serve-dist-with-headers.mjs";
 import { corpus, OK_SCRIPT, pageHtml, productionCsp } from "../csp-corpus.mjs";
 
 // CSP acceptance oracle (#176): Chromium decides, not a re-implementation of CSP.
@@ -16,9 +17,9 @@ import { corpus, OK_SCRIPT, pageHtml, productionCsp } from "../csp-corpus.mjs";
 // Scope: what a page does on load. See docs/security/CSP_RUNTIME_ORACLE.md.
 
 const SENTINEL = "https://csp-sentinel.invalid/";
-const CONTROL = "/__csp/page.html";
+const CONTROL = "/__csp/";
 
-type Control = { html: string; csp?: string };
+type Control = { content: string | Buffer; csp?: string };
 
 async function openUnderProductionCsp(page: Page, baseURL: string, path: string, control?: Control) {
   const events: string[] = [];
@@ -42,16 +43,16 @@ async function openUnderProductionCsp(page: Page, baseURL: string, path: string,
       await route.fulfill({ status: 200, body: "" });
       return;
     }
-    const isControl = control && (url.pathname === CONTROL || url.pathname === OK_SCRIPT);
+    const isControl = control && (url.pathname === path || url.pathname === OK_SCRIPT);
     const response = await route.fetch({ url: new URL(isControl ? "/" : url.pathname, baseURL).href });
     if (!isControl) {
       await route.fulfill({ response });
       return;
     }
     const isScript = url.pathname === OK_SCRIPT;
-    const headers = { ...response.headers(), "content-type": isScript ? "text/javascript" : "text/html" };
+    const headers = { ...response.headers(), "content-type": knownContentType(url.pathname)! };
     if (control.csp) headers["content-security-policy"] = control.csp;
-    await route.fulfill({ response, headers, body: isScript ? "top.__ran=(top.__ran||0)+1" : control.html });
+    await route.fulfill({ response, headers, body: isScript ? "top.__ran=(top.__ran||0)+1" : control.content });
   });
 
   const response = await page.goto(PRODUCTION_ORIGIN + path, { waitUntil: "networkidle" });
@@ -61,9 +62,9 @@ async function openUnderProductionCsp(page: Page, baseURL: string, path: string,
     events,
     foreign,
     async settle() {
-      await page.evaluate((src) => {
-        document.head.append(Object.assign(document.createElement("script"), { src }));
-      }, SENTINEL);
+      // An image, because img-src is the same in every corpus policy ('strict-dynamic' would
+      // let a script through) and because it needs no <head>, which SVG pages do not have.
+      await page.evaluate((src) => { new Image().src = src; }, SENTINEL);
       const arrived = (list: string[]) => list.some((entry) => entry.includes(SENTINEL));
       await expect.poll(() => ({ sentinelEvent: arrived(events), sentinelMessage: arrived(messages) }))
         .toEqual({ sentinelEvent: true, sentinelMessage: true });
@@ -79,10 +80,12 @@ test.describe("production CSP runtime oracle (#176)", () => {
     test.use({ serviceWorkers: "block" });
 
     const { assets } = buildSnapshot("dist");
-    const pages = [...assets.keys()].filter((path) => path.endsWith(".html"));
+    const pages = [...assets.keys()].filter(documentKind);
 
     for (const path of pages) {
-      test(`shipped page ${path} causes no violation`, async ({ page, baseURL }) => {
+      // The annotation ties the result to these bytes; scripts/csp-page-report.mjs reads it.
+      const annotation = { type: "csp-page", description: `${path} sha256=${createHash("sha256").update(assets.get(path)!).digest("hex")}` };
+      test(`shipped page ${path} causes no violation`, { annotation }, async ({ page, baseURL }) => {
         const opened = await openUnderProductionCsp(page, baseURL!, `/${path}`);
         expect(opened.response?.headers()["content-security-policy"]).toBe(productionCsp);
         expect(await opened.response?.text(), "server delivers another build").toBe(assets.get(path)!.toString("utf8"));
@@ -93,9 +96,9 @@ test.describe("production CSP runtime oracle (#176)", () => {
       });
     }
 
-    for (const { name, body, blocked, csp, click, ran, loads } of corpus) {
+    for (const { name, body, file = "page.html", raw = pageHtml(body), blocked, csp, click, ran, loads } of corpus) {
       test(`control: ${name} -> ${blocked ?? "clean"}`, async ({ page, baseURL }) => {
-        const opened = await openUnderProductionCsp(page, baseURL!, CONTROL, { html: pageHtml(body), csp });
+        const opened = await openUnderProductionCsp(page, baseURL!, CONTROL + file, { content: raw, csp });
         if (click) await page.click(click);
         if (blocked) await expect.poll(() => opened.events.map((entry) => entry.split(" ")[0])).toContain(blocked);
         const { events, messages } = await opened.settle();

@@ -25,11 +25,13 @@ function runGuard(body = "", { csp = productionCsp, headers = `/*\n  Content-Sec
 }
 
 describe("CSP pre-flight (#176)", () => {
-  it.each(corpus)("$name -> red: $preflight", ({ body, csp, preflight }) => {
-    const { status, out } = runGuard(body, { csp });
+  // Die Seite liegt neben einer sauberen index.html: der Befund muss SIE nennen.
+  it.each(corpus)("$name -> red: $preflight", ({ body, csp, preflight, file = "page.html", raw = pageHtml(body) }) => {
+    const { status, out } = runGuard("", { csp, files: { [file]: raw } });
     // "FAIL:" unterscheidet ein Urteil von einem Absturz.
-    expect(/\[csp-preflight\] FAIL: /.test(out), out).toBe(preflight);
+    expect(out.includes(`[csp-preflight] FAIL: ${file}`), out).toBe(preflight);
     expect(status, out).toBe(preflight ? 1 : 0);
+    expect(out, "verdict per page").toContain(`[csp-preflight] page ${file}: ${preflight ? "FAIL" : "ok"}\n`);
   });
 
   it("never rejects what the browser allows", () => {
@@ -55,10 +57,42 @@ describe("CSP pre-flight (#176)", () => {
     expect(status).toBe(1);
   });
 
+  it.each(["page.svgz", "page.mht", ".htaccess"])("rejects %s: nobody knows whether it is a page (#247)", (name) => {
+    const { status, out } = runGuard("", { files: { [name]: "x" } });
+    expect(out).toContain(`FAIL: ${name}: unknown file type`);
+    expect(status).toBe(1);
+  });
+
+  it("accepts the file types the build ships besides pages", () => {
+    const files = Object.fromEntries(["LICENSE", "a.js", "a.json", "a.png", "a.webmanifest", "a.txt"].map((name) => [name, "<script>x()</script>"]));
+    const { status, out } = runGuard("", { files });
+    expect(status, out).toBe(0);
+    expect(out.match(/page .*/g)).toEqual(["page index.html: ok"]);
+  });
+
   it("finds a remote font host in any file", () => {
     const { status, out } = runGuard("", { files: { "late.js": "import('https://fonts.gstatic.com/x')" } });
     expect(out).toContain("FAIL: late.js: remote font origin");
     expect(status).toBe(1);
+  });
+
+  it("counts a remote font host against the page that names it", () => {
+    const { out } = runGuard("", { files: { "about.html": pageHtml("<!-- fonts.gstatic.com -->") } });
+    expect(out).toContain("page about.html: FAIL\n");
+    expect(out).toContain("page index.html: ok\n");
+  });
+
+  it("rejects script-src-elem 'unsafe-inline' without need (#247)", () => {
+    const { status, out } = runGuard("", { csp: `script-src-elem 'self' 'unsafe-inline'; ${productionCsp}` });
+    expect(out).toContain("script-src-elem allows 'unsafe-inline'");
+    expect(status).toBe(1);
+  });
+
+  it("allows a foreign script whose integrity hash the policy lists", () => {
+    const body = `<script crossorigin integrity="sha256-AAAA" src="https://cdn.example/x.js"></script>`;
+    const withHash = productionCsp.replace("script-src 'self'", "script-src 'self' 'sha256-AAAA'");
+    expect(runGuard(body, { csp: withHash }).status).toBe(0);
+    expect(runGuard(body).out).toContain("foreign script source");
   });
 
   it.each([
@@ -88,10 +122,11 @@ describe("CSP pre-flight (#176)", () => {
     expect(status).not.toBe(0);
   });
 
-  it("declares parse5 directly and installs exactly one version (#181)", () => {
-    const read = (name) => JSON.parse(readFileSync(join(root, name), "utf8"));
-    expect(read("package.json").devDependencies).toHaveProperty("parse5");
-    const installed = Object.keys(read("package-lock.json").packages).filter((path) => path.endsWith("node_modules/parse5"));
-    expect(installed).toEqual(["node_modules/parse5"]);
+  it.each(["parse5", "saxes"])("declares %s directly and installs exactly one version (#181)", (name) => {
+    const read = (file) => JSON.parse(readFileSync(join(root, file), "utf8"));
+    expect(read("package.json").devDependencies).toHaveProperty(name);
+    const { packages } = read("package-lock.json");
+    expect(packages[""].devDependencies[name]).toBe(read("package.json").devDependencies[name]);
+    expect(Object.keys(packages).filter((path) => path.endsWith(`node_modules/${name}`))).toEqual([`node_modules/${name}`]);
   });
 });
